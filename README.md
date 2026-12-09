@@ -3,24 +3,21 @@
 Banks plan ATM replenishment from a point forecast of tomorrow's withdrawals, but a point forecast gives no
 measure of its own error. The baseline here is a simple policy: fill cassettes to capacity on every
 cash-in-transit (CIT) visit, so any surplus sits idle at a funding cost. This project puts a 90% prediction interval around each
-ATM-day forecast with EnbPI (Xu & Xie, ICML 2021) and adds a calendar-aware calibration for Pakistani
+ATM-day forecast with EnbPI (Xu & Xie, ICML 2021) and adds an event-aware calibration for Pakistani
 cash peaks. A full year of refills is then replayed to measure the effect on idle cash and cash-outs.
 
-The data is semi-synthetic: 110 ATMs in 8 Pakistani cities, 2023 to 2025, built from public data with
-simulated local effects.
+The data is semi-synthetic: 110 ATMs in 8 Pakistani cities, 2023 to 2025 (see Data).
 
 ## Research question and scope
 
 EnbPI gives approximately valid marginal coverage for time series, and Xu & Xie leave conditional
 coverage open. The dataset models a cash surge before Eid that peaks on Chand Raat (the eve of Eid): a few
-days a year when demand is highest and, in the results, forecast errors are largest. The question is how far the interval holds on those days, and what a
-calibration that knows the calendar changes, both for coverage and for the cash a bank holds.
+days a year when demand is highest and, in the results, forecast errors are largest. The question is how far the interval holds on those days, and what an event-aware calibration changes,
+both for coverage and for the cash a bank holds.
 
-The study compares plain EnbPI, adaptive conformal inference (ACI) and an event-aware EnbPI that gives
-each calendar day type its own error pool (Mondrian conformal prediction, Shafer & Vovk 2007, applied inside
-EnbPI's sliding window) and uses asymmetric bounds. The contribution is therefore an applied
-one: a known grouping technique, combined with EnbPI, tested on event days and carried through to a
-replenishment backtest. It is not a new conformal method.
+The study compares plain EnbPI, adaptive conformal inference (ACI) and an event-aware EnbPI (Step 2), which applies Mondrian conformal
+prediction (Shafer & Vovk 2007) inside EnbPI's sliding window. The contribution is applied: a known
+grouping technique, combined with EnbPI and tested on event days through to a replenishment backtest.
 
 Limitations:
 
@@ -34,8 +31,8 @@ Limitations:
 - The refill simulator works per day, so it misses short overnight cash-outs fixed by the next morning's
   refill, and its costs depend on the assumed funding rate and visit cost.
 - One market and one test year. SPCI (Xu & Xie, 2023), the successor to EnbPI, is not compared.
-- The data has no split between the bank's own customers and other banks' customers (on-us and off-us),
-  no note denominations, no van routes and no machine faults, so none of these are modelled.
+- On-us and off-us withdrawals are in the data but are not used as model inputs; note denominations, van
+  routes and machine faults are not modelled at all.
 
 ## Data
 
@@ -63,7 +60,8 @@ from public data and simulates the Pakistani effects on top:
 | `customerdemand/atm_customer_demand.xlsx` | demand customers actually had, including days the ATM was empty |
 
 The customer-demand file exists only because the data is generated; a real bank never observes demand on
-cash-out days. It is used once, to score refill policies in step 3, and never as a model input.
+cash-out days (ATM-days when the machine ran out and demand went unmet). It is used once, to score refill
+policies in step 3, and never as a model input.
 
 The calendar and weather are built in code (`atm/preprocess.py`). `build_calendar` takes public holidays,
 including extra Eid holidays, from the `holidays` package. The moon-sighted dates (Ramadan start, Eid
@@ -167,13 +165,13 @@ need the event-aware calibration around Eid: with one pooled error window, Chand
 for gradient boosting and 49.1% for NeuralProphet. Per-ATM seasonality cut NeuralProphet's error from
 21.4% to 18.6% and its interval width by 12%. In this single run, NeuralProphet has the best interval score in the
 last three days before Eid ul-Fitr and on Chand Raat, with almost no bias; gradient boosting is slightly
-tighter on ordinary days and trains in about 3 minutes. Gradient boosting remains the forecaster for the refill plans,
+tighter on ordinary days and much faster to train. Gradient boosting remains the forecaster for the refill plans,
 since its error is 0.8 points lower and it needs no PyTorch.
 
 ### Step 3 (`decisions`): replenishment backtest
 
-Step 2's intervals become refill plans, replayed for all 110 ATMs against the customer-demand file, since
-recorded withdrawals understate demand on cash-out days. The full-refill policy fills cassettes to capacity
+Step 2's intervals become refill plans, replayed for all 110 ATMs against the customer-demand file (see
+Data). The full-refill policy fills cassettes to capacity
 on each ATM's CIT schedule. The interval-based refill keeps the same visit days, loads enough to cover the
 daily upper bound until the next visit plus a buffer, and tops up early when the morning balance is below
 the day's upper bound. Each morning's decision uses only that day's forecast; later days in a multi-day
@@ -213,10 +211,10 @@ bounds.*
 The event-aware calibration improves the interval score on every group of days except Eid days, where
 coverage falls because their own error pool learns that demand is low; on normal days coverage is 89.3%,
 against 90.0% for plain EnbPI. With the Step 3 settings and a 0.5-day buffer, the interval-based refill
-lowers the combined cost of idle cash and CIT visits over 2025 from PKR 145.2M to PKR 137.3M, under the
-assumed funding rate and visit cost. Most of the saving comes from sizing refills to an interval at all:
-plain EnbPI already brings idle cash to PKR 3.15M with 592 cash-out days, and the event-aware intervals
-add 6 fewer cash-out days (586).
+lowers the combined cost of idle cash and CIT visits over 2025 by PKR 7.9M (replay table under the
+NeuralProphet step), under the assumed funding rate and visit cost. Most of the saving comes from sizing
+refills to an interval at all: plain EnbPI already brings idle cash to PKR 3.15M with 592 cash-out days,
+and the event-aware intervals add 6 fewer cash-out days (586).
 
 ![Idle cash against cash-out days](figures/idle_cash_vs_cashouts.png)
 
