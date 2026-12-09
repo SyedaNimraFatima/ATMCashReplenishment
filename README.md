@@ -1,40 +1,24 @@
-# ATM cash demand forecasting with conformal prediction intervals
+# Event-aware conformal prediction for ATM cash replenishment
 
 Banks plan ATM replenishment from a point forecast of tomorrow's withdrawals. A point forecast gives no
-measure of its own error, so cassettes are usually filled to capacity on every cash-in-transit (CIT) visit,
-and the surplus sits idle at a funding cost. This project puts a 90% prediction interval around each
+measure of its own error, so a common policy is to fill cassettes to capacity on every cash-in-transit (CIT)
+visit, and the surplus sits idle at a funding cost. This study uses that policy as its baseline. This project puts a 90% prediction interval around each
 ATM-day forecast with EnbPI (Xu & Xie, ICML 2021) and adds a calendar-aware calibration for Pakistani
 cash peaks. A full year of refills is then replayed to measure the effect on idle cash and cash-outs.
 
 The data is semi-synthetic: 110 ATMs in 8 Pakistani cities, 2023 to 2025, built from public data with
-simulated local effects. It is not real bank data.
-
-## Results
-
-Test year 2025, one day ahead, 110 ATMs, 90% intervals.
-
-| Measure | Result |
-|---|---|
-| ATM-days inside the interval (target 90%) | 89.4% event-aware EnbPI; 89.3% EnbPI; 84.6% quantile regression |
-| Chand Raat inside the interval: EnbPI, ACI, event-aware EnbPI | 46.6%, 47.2%, 79.0% ± 0.6% (10 trials) |
-| Idle cash per ATM: full refill vs interval-based refill | PKR 3.83M vs PKR 3.14M (-18%), with 3% fewer cash-out days |
-| Overnight shortfalls flagged by the 20:00 check | 95% caught; 80% of alerts correct |
-
-The interval-based refill keeps the same CIT schedule and loads enough to cover the upper bound until
-the next visit plus a 0.5-day buffer. Over 2025 it lowers the combined cost of idle cash and CIT visits
-from PKR 145.2M to PKR 137.3M.
+simulated local effects.
 
 ## Research question and scope
 
 EnbPI gives approximately valid marginal coverage for time series, and Xu & Xie leave conditional
-coverage open. Cash demand in Pakistan peaks before Eid and on Chand Raat, a few days a year that carry
-most of the cash-out risk. The question is how far the interval holds on those days, and what a
+coverage open. Cash demand in Pakistan peaks before Eid and on Chand Raat (the eve of Eid), a few days a
+year when demand is highest and forecast errors are largest. The question is how far the interval holds on those days, and what a
 calibration that knows the calendar changes, both for coverage and for the cash a bank holds.
 
-Plain EnbPI keeps 89% coverage over the year but covers fewer than half of Chand Raat days, and ACI's
-feedback loop does not repair this because it reacts only after the misses. Giving each calendar day type
-its own error pool (Mondrian conformal prediction, Vovk et al. 2005, applied inside EnbPI's sliding window) and using asymmetric bounds
-raises Chand Raat coverage to 79% with no loss on ordinary days. The contribution is therefore an applied
+The study compares plain EnbPI, adaptive conformal inference (ACI) and an event-aware EnbPI that gives
+each calendar day type its own error pool (Mondrian conformal prediction, Vovk et al. 2005, applied inside
+EnbPI's sliding window) and uses asymmetric bounds. The contribution is therefore an applied
 one: a known grouping technique, combined with EnbPI, tested on event days and carried through to a
 replenishment backtest. It is not a new conformal method.
 
@@ -53,8 +37,18 @@ Limitations:
 
 ## Data
 
-`data/Pakistan_synthetic/` holds the raw exports a bank would have, generated from NN5 withdrawal series,
-Spar Nord transactions, Open-Meteo weather and Pakistan's holiday notifications.
+`data/Pakistan_synthetic/` holds the raw exports a bank would have. The generator takes real patterns
+from public data and simulates the Pakistani effects on top:
+
+- NN5 UK ATM withdrawals (Crone, 2008), via the Monash Time Series Forecasting Archive (Godahewa et al.
+  2021; CC BY 4.0), in `synthetic_scripts/Fixed_nn5.xlsx`: day-to-day irregularity of each series (with
+  its UK weekly and holiday pattern removed) and the relative size of ATMs.
+- Spar Nord Danish ATM transactions (Kaggle, `sparnord/danish-atm-transactions`): hour-of-day by weekday
+  withdrawal profiles, separate for branch-lobby and off-site ATMs, and the share of on-us cards.
+- Open-Meteo (Zippenfenig, 2023; CC BY 4.0): daily weather for the eight cities. Weather data by
+  [Open-Meteo.com](https://open-meteo.com/).
+- Simulated: salary days, Ramadan, the run-up to both Eids and Chand Raat, Ashura, minority festivals,
+  wedding season, heat and rain effects, cassette capacity, CIT schedules, outages and cash-outs.
 
 | Source | Content |
 |---|---|
@@ -71,23 +65,17 @@ cash-out days. It is used once, to score refill policies in step 3, and never as
 The calendar and weather are built in code (`atm/preprocess.py`). `build_calendar` takes public holidays,
 including extra Eid holidays, from the `holidays` package. The moon-sighted dates (Ramadan start, Eid
 ul-Fitr, Eid ul-Adha) and Holi and Diwali are listed in `OBSERVED`. Chand Raat, Ramadan days and days to
-each Eid are derived from them. A year not listed falls back to the package's estimates, with a
-warning. `daily_weather` fetches daily weather per city from Open-Meteo, the archive for past days and the
+each Eid are derived from them. Christmas (also Quaid-e-Azam Day) and Easter are marked as minority
+festivals, and 1 January and 1 July as bank holidays, when banks are closed to the public. A year not
+listed falls back to the package's estimates, with a warning. `daily_weather` fetches daily weather per city from Open-Meteo, the archive for past days and the
 16-day forecast for later ones, and caches each city-year, so only the first run needs internet access.
 
 To regenerate the data after changing generator settings:
 `python synthetic_scripts/generate_synthetic_pakistan.py synthetic_scripts/synthetic_inputs data/Pakistan_synthetic`
 
-The generated data is not stored in this repository; run the command above to create it. Two inputs come
-from public sources:
-
-- NN5 ATM withdrawal series (Crone, 2008), via the Monash Time Series Forecasting Archive (CC BY 4.0):
-  `synthetic_scripts/Fixed_nn5.xlsx`.
-- Spar Nord Danish ATM transactions (Kaggle, `sparnord/danish-atm-transactions`). These are not
-  redistributed: download them and build the two profile files with
-  `python synthetic_scripts/read_existing_data_pattern.py <download folder> synthetic_scripts/synthetic_inputs`.
-
-Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+The generated data is not stored in this repository; run the command above to create it. The Spar Nord
+files are not redistributed: download them and build the two profile files with
+`python synthetic_scripts/read_existing_data_pattern.py <download folder> synthetic_scripts/synthetic_inputs`.
 
 ## Method
 
@@ -115,91 +103,117 @@ dailyAtm, hourlyAtm, dailyFeatures = load_clean()
 X = dailyFeatures[feature_columns(dailyFeatures)]
 ```
 
-### Step 1: forecasts and four interval methods
+### Step 1 (`forecast`): forecasts and four interval methods
 
-One histogram gradient-boosting model (scikit-learn) serves all ATMs. Each day's withdrawals are divided
+One gradient-boosting model (scikit-learn `HistGradientBoostingRegressor`, 200 iterations, learning
+rate 0.1) serves all ATMs. Each day's withdrawals are divided
 by the ATM's mean over the previous 28 days, so ATMs of different size share one scale and yearly growth
 does not bias the trees, which cannot extrapolate above their training range. The model trains on
-2023-2024 and forecasts 2025 one day ahead. Censored days are excluded from training, from the EnbPI error
+2023-2024 and forecasts 2025 one day ahead. A same-day-last-week forecast is the reference for point error. Censored days are excluded from training, from the EnbPI error
 window and from scoring.
 
-Four 90% intervals are compared: quantile regression; split conformal, calibrated on July-December 2024;
-EnbPI, a 20-model bootstrap ensemble whose out-of-bag error window is refreshed daily; and adaptive
+Four 90% intervals are compared: quantile regression (Koenker & Bassett 1978), here two gradient-boosting
+models trained with quantile loss on the 5th and 95th percentiles; split conformal (Papadopoulos et al.
+2002), calibrated on July-December 2024; EnbPI, a 20-model bootstrap ensemble whose out-of-bag error window is refreshed daily; and adaptive
 conformal inference (ACI, Gibbs & Candès 2021), which shares EnbPI's forecasts and errors and widens or
-narrows the interval after each day's misses (`ACI_GAMMA` sets the rate). Output: `output/forecast/`.
+narrows the interval after each day's misses (`ACI_GAMMA` = 0.005 sets the rate). Output: `output/forecast/`.
 
-### Step 2: event-aware EnbPI
+### Step 2 (`events`): event-aware EnbPI
 
 Each calendar day type keeps its own error pool: Chand Raat, the other pre-Eid days, Eid, Ramadan, salary
 days 1-3 and normal days. A second variant uses the 5th and 95th percentiles of signed errors, because
 pre-Eid misses are almost all under-forecasts. The ensemble is trained once and calibrated three ways, so
-any difference comes from the calibration alone. Scoring includes the Winkler interval score, which adds a
+any difference comes from the calibration alone. Scoring includes the Winkler (1972) interval score, which adds a
 penalty for each miss to the width, so a method cannot gain by widening its intervals. Output: `output/events/`.
 
-### Repeated trials
+### Repeated trials (`trials`)
 
 EnbPI's bootstrap samples are random. This step reruns step 2 with ten seeds (`N_TRIALS`) and reports
 the mean, standard deviation and range of coverage, width and interval score for each group of days, as
 Xu & Xie do with their ten trials. Trial 1 reproduces step 2 exactly. Output: `output/trials/`.
 
-### Optional: NeuralProphet inside EnbPI
+### Optional (`neural`): NeuralProphet inside EnbPI
 
-EnbPI accepts any forecaster, so this step replaces gradient boosting with NeuralProphet and keeps the
+EnbPI accepts any forecaster, so this step replaces gradient boosting with NeuralProphet (Triebe et al. 2021) and keeps the
 step 2 calibration unchanged: the same test days, error window, day-type pools and asymmetric bounds. One
 global model covers all ATMs with per-ATM weekly and yearly seasonality (`NEURAL_SEASONALITY = "local"`)
 and takes the same inputs as future regressors. NeuralProphet cannot take one day twice for an ATM, so
 each of the 10 members trains on a random 60% of days and is scored on the rest, the subsampling form of
 the EnbPI ensemble. Without NeuralProphet installed the step is skipped. Output: `output/neural/`.
 
-| 2025, event-aware EnbPI | Gradient boosting | NeuralProphet, shared seasonality | NeuralProphet, per-ATM seasonality | Hybrid 50/50 | Hybrid weighted by day type |
-|---|---|---|---|---|---|
-| Forecast error (WAPE) | 17.8% | 21.4% | 18.6% | 17.7% | 17.6% |
-| Bias (+ = under-forecast) | +3.3% | -0.3% | -0.6% | +1.3% | +2.4% |
-| ATM-days inside the interval | 89.4% | 89.6% | 89.8% | 89.7% | 89.5% |
-| Mean interval width (PKR) | 1.54M | 1.81M | 1.60M | 1.54M | 1.53M |
-| Chand Raat inside the interval | 78.8% | 74.5% | 77.8% | 77.4% | 78.8% |
-| Training time, whole ensemble | about 1 min | 23 min | 16 min | both models | both models |
+| 2025, event-aware EnbPI | Gradient boosting | NeuralProphet, shared seasonality | NeuralProphet, per-ATM seasonality |
+|---|---|---|---|
+| Forecast error (WAPE) | 17.8% | 21.4% | 18.6% |
+| Bias (+ = under-forecast) | +3.3% | -0.3% | -0.6% |
+| ATM-days inside the interval | 89.4% | 89.6% | 89.8% |
+| Mean interval width (PKR) | 1.54M | 1.81M | 1.60M |
+| Chand Raat inside the interval | 78.8% | 74.5% | 77.8% |
+| Training time, whole ensemble | about 1 min | 23 min | 16 min |
 
 | 2025 replay, 0.5-day buffer | Cash-out days | Idle cash per ATM (PKR) | Cost of cash and CIT visits (PKR) |
 |---|---|---|---|
 | Full refill | 605 | 3.83M | 145.2M |
 | Gradient boosting | 586 | 3.14M | 137.3M |
 | NeuralProphet, per-ATM seasonality | 579 | 3.24M | 138.5M |
-| Hybrid 50/50 | 581 | 3.18M | 137.8M |
-| Hybrid weighted by day type | 585 | 3.16M | 137.5M |
 
-Every forecaster keeps the 90% level over the year once wrapped in EnbPI, and every one needs the
-event-aware calibration around Eid: with one pooled error window, Chand Raat coverage falls below 50% for
-all of them. Per-ATM seasonality cut NeuralProphet's error from 21.4% to 18.6% and its interval width by
-12%. NeuralProphet has the best interval score in the last three days before Eid ul-Fitr and on Chand Raat,
-with almost no bias; gradient boosting is slightly tighter on ordinary days and trains in about a minute.
-The 50/50 average reaches 581 cash-out days at PKR 3.18M idle cash per ATM, where gradient boosting would
-need about PKR 3.23M for the same service level. Weights learned per day type on 2023-2024 gave
-NeuralProphet no weight before Eid, although it was the best model there in 2025; two years hold too few
-pre-Eid days to estimate a weight, a case of the forecast combination puzzle. Gradient boosting remains the
-forecaster for the refill plans, since it is close to the best option and needs no PyTorch.
+Both forecasters stay within 0.6 points of the 90% target over the year once wrapped in EnbPI, and both
+need the event-aware calibration around Eid: with one pooled error window, Chand Raat coverage is 46.7%
+for gradient boosting and 49.1% for NeuralProphet. Per-ATM seasonality cut NeuralProphet's error from
+21.4% to 18.6% and its interval width by 12%. NeuralProphet has the best interval score in the last three
+days before Eid ul-Fitr and on Chand Raat, with almost no bias; gradient boosting is slightly tighter on
+ordinary days and trains in about a minute. Gradient boosting remains the forecaster for the refill plans,
+since its error is 0.8 points lower and it needs no PyTorch.
 
-### Step 3: replenishment backtest
+### Step 3 (`decisions`): replenishment backtest
 
 Step 2's intervals become refill plans, replayed for all 110 ATMs against the customer-demand file, since
-recorded withdrawals understate demand on cash-out days. The current policy fills cassettes to capacity
-on each ATM's CIT schedule. The interval-based policy keeps the same visit days, loads enough to cover the
+recorded withdrawals understate demand on cash-out days. The full-refill policy fills cassettes to capacity
+on each ATM's CIT schedule. The interval-based refill keeps the same visit days, loads enough to cover the
 daily upper bound until the next visit plus a buffer, and tops up early when the morning balance is below
 the day's upper bound. Each morning's decision uses only that day's forecast; later days in a multi-day
 cover use the day's bound scaled by the ATM's weekday pattern from the training years.
 
 A buffer sweep traces idle cash against cash-out days, so a bank can choose its point on that curve. The
-step also scores the cash alert's precision and recall, flags actuals outside the interval, and produces
-a per-ATM summary with a recommended action. The annual funding rate for idle cash and the cost of a CIT
+step also writes a per-ATM summary. The annual funding rate for idle cash and the cost of a CIT
 visit are settings at the top of `main.py`. Output: `output/decisions/`.
 
-### Step 4: hourly profile and the 20:00 alert
+### Step 4 (`hourly`): hourly profile and the 20:00 alert
 
 Each daily forecast is split into hours with the ATM's hourly profile (by weekday, Ramadan or not). At
 20:00 the cash left in the ATM is compared with the upper-bound demand until the 10:00 CIT visit; if it
 falls short, the alert estimates when the ATM may run dry. Tomorrow's bound is today's scaled by the
 weekday pattern, because tomorrow's forecast needs today's full actuals. Alerts are scored against
 recorded overnight shortfalls. Output: `output/hourly/`.
+
+## Results
+
+Test year 2025, one day ahead, 110 ATMs, 90% intervals.
+
+| Measure | Result |
+|---|---|
+| Point forecast error (WAPE): gradient boosting vs same-day-last-week | 17.8% vs 29.8% |
+| ATM-days inside the interval (target 90%) | 89.4% event-aware EnbPI; 89.3% EnbPI; 89.7% ACI; 89.1% split conformal; 84.6% quantile regression |
+| Chand Raat inside the interval: EnbPI, ACI, event-aware EnbPI | 46.6%, 47.2%, 79.0% ± 0.6% (10 trials) |
+| Eid days inside the interval: EnbPI vs event-aware EnbPI | 91.6% vs 84.6% |
+| Idle cash per ATM: full refill vs interval-based refill | PKR 3.83M vs PKR 3.14M (-18%), with 3% fewer cash-out days |
+| Overnight shortfalls flagged by the 20:00 check | 95% caught; 80% of alerts correct |
+
+![Coverage by group of days](figures/coverage_by_day_type.png)
+
+*Figure 1. Share of uncensored ATM-days whose recorded withdrawals fall inside the 90% interval, by group
+of days, 2025. EnbPI with one error pool, with one pool per day type, and per day type with asymmetric
+bounds.*
+
+The event-aware calibration improves the interval score on every group of days except Eid days, where
+coverage falls because their own error pool learns that demand is low; on normal days coverage is 89.3%,
+against 90.0% for plain EnbPI. With the Step 3 settings and a 0.5-day buffer, the interval-based refill
+lowers the combined cost of idle cash and CIT visits over 2025 from PKR 145.2M to PKR 137.3M, under the
+assumed funding rate and visit cost.
+
+![Idle cash against cash-out days](figures/idle_cash_vs_cashouts.png)
+
+*Figure 2. Average idle cash per ATM against ATM-days with unmet demand (cash-out days) in 2025, as the
+refill buffer changes; point labels give the buffer in days. Current policy = full refill.*
 
 ## Setup and running
 
@@ -219,19 +233,23 @@ python main.py --only forecast     # one step
 python main.py --force             # rerun even if nothing changed
 ```
 
-Steps: `etl`, `forecast`, `events`, `trials`, `neural`, `decisions`, `hourly`. A step is
-skipped when its input data, settings and code match its last successful run, so a rerun with no changes
-takes about a second. The first full run takes about 8 minutes, the ETL about 5 of them; the trials add
-about 10 minutes and NeuralProphet considerably more.
+Steps: `etl`, `forecast`, `events`, `trials`, `neural`, `decisions`, `hourly`. A step reruns only when its
+input data, settings or code have changed since its last successful run. A full run takes about 8 minutes
+(5 of them for the ETL); the repeated trials add about 10 minutes and NeuralProphet about 16.
 
-The ETL records each raw file's SHA-256 in `data/clean/_stagingcache_/manifest.json` and reprocesses only
-changed files. Paths must stay inside `data/`, tables are Parquet so opening one cannot run code, and each
-table is written to a temporary file and then swapped in, so a crash cannot leave a partial table. The
-pipeline uses no pickle, eval or shell calls.
+The ETL hashes each raw file (SHA-256) and reprocesses only files that changed, and writes each Parquet
+table to a temporary file before swapping it in, so an interrupted run cannot leave a partial table.
 
 ## References
 
+- Crone, S. F. (2008). NN5 forecasting competition for artificial neural networks and computational intelligence.
+- Gibbs, I., & Candès, E. (2021). Adaptive conformal inference under distribution shift. NeurIPS.
+- Godahewa, R., Bergmeir, C., Webb, G. I., Hyndman, R. J., & Montero-Manso, P. (2021). Monash time series forecasting archive. NeurIPS Datasets and Benchmarks.
+- Koenker, R., & Bassett, G. (1978). Regression quantiles. Econometrica, 46(1), 33-50.
+- Papadopoulos, H., Proedrou, K., Vovk, V., & Gammerman, A. (2002). Inductive confidence machines for regression. ECML.
+- Triebe, O., Hewamalage, H., Pilyugina, P., Laptev, N., Bergmeir, C., & Rajagopal, R. (2021). NeuralProphet: explainable forecasting at scale. arXiv:2111.15397.
+- Vovk, V., Gammerman, A., & Shafer, G. (2005). Algorithmic learning in a random world. Springer.
+- Winkler, R. L. (1972). A decision-theoretic approach to interval estimation. Journal of the American Statistical Association, 67(337), 187-191.
 - Xu, C., & Xie, Y. (2021). Conformal prediction interval for dynamic time-series. ICML.
 - Xu, C., & Xie, Y. (2023). Sequential predictive conformal inference for time series. ICML.
-- Gibbs, I., & Candès, E. (2021). Adaptive conformal inference under distribution shift. NeurIPS.
-- Vovk, V., Gammerman, A., & Shafer, G. (2005). Algorithmic learning in a random world. Springer.
+- Zippenfenig, P. (2023). Open-Meteo.com weather API. Zenodo. doi:10.5281/zenodo.7970649.
