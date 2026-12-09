@@ -14,12 +14,10 @@ import matplotlib.pyplot as plt
 import numpy as np  
 import pandas as pd 
 try:
-    from atm import dashboard   # optional: not part of the public repository
-except ImportError:
+    from atm import dashboard   
     dashboard = None
 from atm import decisions, forecast, preprocess
 
-# ---------- settings shared by the steps ----------
 TEST_START = "2025-01-01"          # train on 2023-2024, test on all of 2025
 CALIBRATION_START = "2024-07-01"   # split conformal holds out the last 6 months of training
 N_MODELS = 20                      # EnbPI bootstrap ensemble size (the paper uses 20-30)
@@ -34,12 +32,10 @@ ALERT_HOUR = 20                    # step 4's evening check
 # Cost assumptions (step 3), used only to put a rupee figure on the trade-off. Change to the bank's own.
 COST_OF_CASH_ANNUAL = 0.11         # what idle cash costs per year (roughly the policy interest rate)
 COST_PER_VISIT_PKR = 5_000         # one cash-in-transit visit
-OUTPUT_DIR = preprocess.PROJECT_ROOT / "output"          # each step's tables and charts
-DASHBOARD = preprocess.PROJECT_ROOT / "dashboard.html"   # the finished page, next to main.py
+OUTPUT_DIR = preprocess.PROJECT_ROOT / "output"         
+DASHBOARD = preprocess.PROJECT_ROOT / "dashboard.html"   
 EVENT_PREDICTIONS = OUTPUT_DIR / "events" / "predictions_2025.parquet"
-NEURAL_PREDICTIONS = OUTPUT_DIR / "neural" / "predictions_2025.parquet"   # optional step
-
-
+NEURAL_PREDICTIONS = OUTPUT_DIR / "neural" / "predictions_2025.parquet"   
 def output_dir(name):
     path = OUTPUT_DIR / name
     path.mkdir(parents=True, exist_ok=True)
@@ -52,8 +48,6 @@ def require(path, step):
 
 
 def save_table(df, path):
-    """Day-by-day tables go to Parquet (no .gz, keeps dates and types). Category columns are saved as
-    plain text, so a later step can join them with any other table."""
     df.astype({c: object for c in df.columns if isinstance(df[c].dtype, pd.CategoricalDtype)}).to_parquet(
         path, index=False, engine="pyarrow")
 
@@ -65,8 +59,6 @@ def save_chart(path):
 
 
 def log_run_info(section, **values):
-    """Write the counts, timings and machine details the paper quotes to output/run_info.json,
-    so every number in the paper can be traced to a file."""
     path = OUTPUT_DIR / "run_info.json"
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
@@ -78,8 +70,6 @@ def log_run_info(section, **values):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(info, indent=1), encoding="utf-8")
 
-
-# ETL: raw exports -> dailyAtm, hourlyAtm, dailyFeatures (checked before anything is saved)
 def step_etl(allow_errors=False):
     result = preprocess.run(preprocess.RAW_DIR, preprocess.CLEAN_DIR, strict=not allow_errors)
     for name in ("dailyAtm", "hourlyAtm", "dailyFeatures"):
@@ -89,7 +79,6 @@ def step_etl(allow_errors=False):
     print(f"checks: {int((q['severity'] == 'error').sum())} errors, {int((q['severity'] == 'warning').sum())} warnings"
           " (see the days with show_outages)")
     return result
-
 
 def show_outages(kind="cash_out", atm=None, month=None, rows=20):
     """List the ATM-days that ran out of cash (kind="cash_out") or went offline (kind="offline").
@@ -111,8 +100,6 @@ def show_outages(kind="cash_out", atm=None, month=None, rows=20):
     print(out.head(rows).to_string(index=False) if rows else out.to_string(index=False))
     return out.reset_index(drop=True)
 
-
-# Step 1: next-day forecasts for 2025 with 90% ranges, and where the ranges hold
 def step_forecast():
     out = output_dir("forecast")
     # Amounts are relative to each ATM's previous-28-day average; censored days are left out of training
@@ -204,8 +191,6 @@ def step_forecast():
     save_chart(out / f"example_{example}.png")
     return pred
 
-
-# Step 2: event-aware EnbPI. Plain EnbPI keeps one pool of recent errors, so its ranges are too narrow before Eid. Here each calendar day type gets its own error pool; a second variant also lets the range be lopsided, since pre-Eid misses are almost all under-forecasts. One ensemble, calibrated three ways.
 def step_events():
     out = output_dir("events")
     split = forecast.load_split(TEST_START)
@@ -275,10 +260,6 @@ def step_events():
     save_chart(out / f"example_{example}.png")
     return pred
 
-
-# Repeated trials: step 2's EnbPI depends on random bootstrap samples (which days each of the models sees), so
-# it is rerun with N_TRIALS different seeds and everything else unchanged. A small spread across trials
-# means the results are solid, not luck. Trial 1 uses step 2's own seed, so it reproduces step 2 exactly.
 def step_trials():
     out = output_dir("trials")
     split = forecast.load_split(TEST_START)
