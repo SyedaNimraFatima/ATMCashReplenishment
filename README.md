@@ -12,8 +12,11 @@ The data is semi-synthetic: 110 ATMs in 8 Pakistani cities, 2023 to 2025 (see Da
 
 EnbPI gives approximately valid marginal coverage for time series, and Xu & Xie leave conditional
 coverage open. The dataset models a cash surge before Eid that peaks on Chand Raat (the eve of Eid): a few
-days a year when demand is highest and, in the results, forecast errors are largest. The question is how far the interval holds on those days, and what an event-aware calibration changes,
-both for coverage and for the cash a bank holds.
+days a year when demand is highest and, in the results, forecast errors are largest.
+
+**Research question:** can calibrating EnbPI separately by calendar day type restore its 90% coverage on
+Eid-related days (Chand Raat and the days before Eid)? The refill replay checks whether the answer matters
+in practice, and a second forecaster (NeuralProphet) checks that the result is not specific to gradient boosting.
 
 The study compares plain EnbPI, adaptive conformal inference (ACI) and an event-aware EnbPI (Step 2), which applies Mondrian conformal
 prediction (Shafer & Vovk 2007) inside EnbPI's sliding window. The contribution is applied: a known
