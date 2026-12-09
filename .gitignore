@@ -1,0 +1,11 @@
+data/
+__pycache__/
+atmenv/
+output/
+*.tmp
+synthetic_scripts/Spar nord/
+lightning_logs/
+paper/
+dashboard.html
+atm/dashboard.py
+synthetic_scripts/synthetic_inputs/spar_atm_*.csv

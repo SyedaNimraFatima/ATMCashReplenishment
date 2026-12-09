@@ -1,0 +1,10 @@
+# Python 3.12
+numpy>=1.26,<2          # NeuralProphet needs numpy below 2
+pandas>=2.2,<3          # NeuralProphet predates pandas 3
+pyarrow>=16,<19         # Parquet files; newer pyarrow needs numpy 2, which NeuralProphet cannot use
+holidays>=0.50          # Pakistan public holidays for the calendar
+openpyxl>=3.1,<4        # read and write the bank's .xlsx exports
+scikit-learn>=1.4,<2    # gradient boosting
+matplotlib>=3.8,<4      # charts saved by each step
+neuralprophet==0.8.0    # optional "neural" step (installs PyTorch); 0.9.0 cannot install on Python 3.12.x
+setuptools<81           # NeuralProphet 0.8's pytorch-lightning still imports pkg_resources, removed in setuptools 81
