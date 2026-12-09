@@ -4,9 +4,11 @@ Banks plan ATM replenishment from a point forecast of tomorrow's withdrawals, bu
 measure of its own error. The baseline here is a simple policy: fill cassettes to capacity on every
 cash-in-transit (CIT) visit, so any surplus sits idle at a funding cost. This project puts a 90% prediction interval around each
 ATM-day forecast with EnbPI (Xu & Xie, ICML 2021) and adds an event-aware calibration for Pakistani
-cash peaks. A full year of refills is then replayed to measure the effect on idle cash and cash-outs.
+cash peaks. A full year of refills is then replayed to see whether the intervals matter in practice.
 
 The data is semi-synthetic: 110 ATMs in 8 Pakistani cities, 2023 to 2025 (see Data).
+
+**Paper:** Fatima, N. (2026). *Event-Aware Ensemble Conformal Prediction for ATM Cash Planning*. Preprint, Zenodo. [doi:10.5281/zenodo.25022906](https://doi.org/10.5281/zenodo.25022906)
 
 ## Research question and scope
 
@@ -137,7 +139,7 @@ EnbPI's bootstrap samples are random. This step reruns step 2 with ten seeds (`N
 the mean, standard deviation and range of coverage, width and interval score for each group of days, as
 Xu & Xie do with their ten trials. Trial 1 reproduces step 2 exactly. Output: `output/trials/`.
 
-### Optional (`neural`): NeuralProphet inside EnbPI
+### Robustness check (`neural`): NeuralProphet inside EnbPI
 
 EnbPI accepts any forecaster, so this step replaces gradient boosting with NeuralProphet (Triebe et al. 2021) and keeps the
 step 2 calibration unchanged: the same test days, error window, day-type pools and asymmetric bounds. One
@@ -163,9 +165,9 @@ column below, set `NEURAL_SEASONALITY = "global"` and rerun the step: its result
 | Gradient boosting | 586 | 3.14M | 137.3M |
 | NeuralProphet, per-ATM seasonality | 579 | 3.24M | 138.5M |
 
-Both forecasters stay within 0.6 points of the 90% target over the year once wrapped in EnbPI, and both
-need the event-aware calibration around Eid: with one pooled error window, Chand Raat coverage is 46.7%
-for gradient boosting and 49.1% for NeuralProphet. Per-ATM seasonality cut NeuralProphet's error from
+The result is not specific to gradient boosting: with one pooled error window, Chand Raat coverage is 46.7%
+for gradient boosting and 49.1% for NeuralProphet, and the event-aware calibration raises it to 78.8% and
+77.8%. Both forecasters stay within 0.6 points of the 90% target over the year once wrapped in EnbPI. Per-ATM seasonality cut NeuralProphet's error from
 21.4% to 18.6% and its interval width by 12%. In this single run, NeuralProphet has the best interval score in the
 last three days before Eid ul-Fitr and on Chand Raat, with almost no bias; gradient boosting is slightly
 tighter on ordinary days and much faster to train. Gradient boosting remains the forecaster for the refill plans,
@@ -184,17 +186,22 @@ A buffer sweep traces idle cash against cash-out days, so a bank can choose its 
 step also writes a per-ATM summary. The annual funding rate for idle cash and the cost of a CIT
 visit are settings at the top of `main.py`. Output: `output/decisions/`.
 
-### Step 4 (`hourly`): hourly profile and the 20:00 alert
+### Extra (`hourly`): hourly profile and the 20:00 alert
 
+This step is an operational add-on and is not part of the research question or the paper.
 Each daily forecast is split into hours with the ATM's hourly profile (by weekday, Ramadan or not). At
 20:00 the cash left in the ATM is compared with the upper-bound demand until the 10:00 CIT visit; if it
 falls short, the alert estimates when the ATM may run dry. Tomorrow's bound is today's scaled by the
 weekday pattern, because tomorrow's forecast needs today's full actuals. Alerts are scored against
-recorded overnight shortfalls. Output: `output/hourly/`.
+recorded overnight shortfalls: in 2025 the check caught 95% of them, and 80% of alerts were correct.
+Output: `output/hourly/`.
 
 ## Results
 
 Test year 2025, one day ahead, 110 ATMs, 90% intervals.
+
+**Answer to the research question:** partly. Event-aware calibration raised Chand Raat coverage from 46.6%
+to 79.0% (means of 10 trials), but not to the 90% target.
 
 | Measure | Result |
 |---|---|
@@ -203,7 +210,6 @@ Test year 2025, one day ahead, 110 ATMs, 90% intervals.
 | Chand Raat inside the interval: EnbPI, ACI, event-aware EnbPI | 46.7%, 47.2%, 79.0% ± 0.6% (event-aware: mean of 10 trials) |
 | Eid days inside the interval: EnbPI vs event-aware EnbPI | 91.6% vs 84.6% |
 | Idle cash per ATM: full refill vs interval-based refill | PKR 3.83M vs PKR 3.14M (-18%), with 3% fewer cash-out days |
-| Overnight shortfalls flagged by the 20:00 check | 95% caught; 80% of alerts correct |
 
 ![Coverage by group of days](figures/coverage_by_day_type.png)
 
@@ -249,6 +255,15 @@ details are written to `output/run_info.json`.
 
 The ETL hashes each raw file (SHA-256) and reprocesses only files that changed, and writes each Parquet
 table to a temporary file before swapping it in, so an interrupted run cannot leave a partial table.
+
+## Citation
+
+If you use this code or the results, please cite the paper:
+
+```
+Fatima, N. (2026). Event-Aware Ensemble Conformal Prediction for ATM Cash Planning.
+Preprint, Zenodo. https://doi.org/10.5281/zenodo.25022906
+```
 
 ## References
 
