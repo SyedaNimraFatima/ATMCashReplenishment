@@ -3,6 +3,8 @@ import hashlib
 import inspect
 import json
 import logging
+import os
+import platform
 import sys
 import time
 from pathlib import Path
@@ -62,6 +64,21 @@ def save_chart(path):
     plt.close("all")
 
 
+def log_run_info(section, **values):
+    """Write the counts, timings and machine details the paper quotes to output/run_info.json,
+    so every number in the paper can be traced to a file."""
+    path = OUTPUT_DIR / "run_info.json"
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        info = {}
+    info["machine"] = {"platform": platform.platform(), "processor": platform.processor(),
+                       "cpu_count": os.cpu_count(), "python": platform.python_version()}
+    info[section] = values
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(info, indent=1), encoding="utf-8")
+
+
 # ETL: raw exports -> dailyAtm, hourlyAtm, dailyFeatures (checked before anything is saved)
 def step_etl(allow_errors=False):
     result = preprocess.run(preprocess.RAW_DIR, preprocess.CLEAN_DIR, strict=not allow_errors)
@@ -108,6 +125,9 @@ def step_forecast():
           f"test {test['date'].min():%d %b %Y}-{test['date'].max():%d %b %Y}")
     print(f"training rows {fit.sum():,} (left out {(~fit).sum():,} censored), test rows {len(test):,} "
           f"({int(test['censored'].sum())} censored)")
+    log_run_info("data_split", atms=int(test["atm_id"].nunique()), train_rows_uncensored=int(fit.sum()),
+                 train_rows_censored=int((~fit).sum()), test_rows=int(len(test)),
+                 test_rows_censored=int(test["censored"].sum()))
 
     # Point forecasts: seasonal naive vs gradient boosting
     model = forecast.make_model().fit(X_fit, y_fit)
@@ -125,7 +145,9 @@ def step_forecast():
                                            X_train_all[fit & in_cal], y_train_all[fit & in_cal], X_test)
     pred["split_conformal_lower"], pred["split_conformal_upper"] = lo * scale_back, hi * scale_back
     pred["split_conformal_point"] = pt * scale_back
+    start = time.perf_counter()
     ens = forecast.enbpi_ensemble(X_fit, y_fit, X_test, n_models=N_MODELS)
+    log_run_info("boosting_ensemble", n_models=N_MODELS, train_minutes=round((time.perf_counter() - start) / 60, 2))
     online = dict(y_test=y_test, test_dates=test["date"].to_numpy(), update_mask=~test["censored"].to_numpy())
     lo, hi, pt = forecast.enbpi_intervals(ens, **online)
     pred["enbpi_lower"], pred["enbpi_upper"], pred["enbpi_point"] = lo * scale_back, hi * scale_back, pt * scale_back
@@ -309,6 +331,8 @@ def step_trials():
 def step_neural():
     out = output_dir("neural")
     require(EVENT_PREDICTIONS, "events")
+    # the per-ATM ("local") run feeds the decisions step; a shared ("global") run is saved alongside it, not over it
+    tag = {"local": "", "global": "_shared_seasonality"}.get(NEURAL_SEASONALITY, f"_{NEURAL_SEASONALITY}")
     split = forecast.load_split(TEST_START)
     test = split.test.reset_index(drop=True)
     fit_rows = split.train[split.fit_mask].reset_index(drop=True)
@@ -317,6 +341,8 @@ def step_neural():
                                    n_models=N_NEURAL_MODELS, epochs=NEURAL_EPOCHS, learning_rate=NEURAL_LEARNING_RATE,
                                    seasonality=NEURAL_SEASONALITY)
     print(f"NeuralProphet ensemble of {N_NEURAL_MODELS} trained in {(time.perf_counter() - start) / 60:.1f} min")
+    log_run_info(f"neural_ensemble_{NEURAL_SEASONALITY}", n_models=N_NEURAL_MODELS, epochs=NEURAL_EPOCHS,
+                 learning_rate=NEURAL_LEARNING_RATE, train_minutes=round((time.perf_counter() - start) / 60, 2))
     fit_types, test_types = forecast.day_type(fit_rows), forecast.day_type(test)
     common = dict(y_test=split.y_test, test_dates=test["date"].to_numpy(), update_mask=~test["censored"].to_numpy())
     pred = test[["date", "atm_id", "city", "demand_tier", "location_type", "censored"]].copy()
@@ -329,7 +355,7 @@ def step_neural():
         pred[f"{name}_lower"] = np.clip(lo * split.test_level, 0, None)   # withdrawals cannot be negative
         pred[f"{name}_upper"] = hi * split.test_level
         pred[f"{name}_point"] = pt * split.test_level
-    save_table(pred, out / "predictions_2025.parquet")
+    save_table(pred, out / f"predictions_2025{tag}.parquet")
 
     # head to head with step 2's gradient boosting, on the same rows and the same groups of days
     boost = pd.read_parquet(EVENT_PREDICTIONS)
@@ -342,7 +368,7 @@ def step_neural():
                                 "NeuralProphet + event-aware EnbPI"]))
     groups = forecast.segments(test)
     table = forecast.interval_table(both, methods, groups)
-    table.to_csv(out / "comparison_by_group.csv", index=False)
+    table.to_csv(out / f"comparison_by_group{tag}.csv", index=False)
     pivot = lambda value: table.pivot(index="group", columns="method", values=value).reindex(list(groups))[methods].rename(columns=labels)
     for value, title, fmt in [("coverage", "Coverage (target 0.90), uncensored days", "{:.3f}".format),
                               ("mean_width_pkr", "Mean width (PKR)", "{:,.0f}".format),
@@ -352,7 +378,7 @@ def step_neural():
     points = forecast.point_errors(both, ["naive_last_week", f"boosting_{BEST}_point", "neural_enbpi_by_day_type_asym_point"])
     points.insert(0, "model", ["Naive (same day last week)", "Gradient boosting", "NeuralProphet"])
     points = points.drop(columns="forecast")
-    points.to_csv(out / "point_errors.csv", index=False)
+    points.to_csv(out / f"point_errors{tag}.csv", index=False)
     print("\nForecast errors, uncensored days (bias > 0: forecasts too low):")
     print(points.round(1).to_string(index=False))
 
@@ -364,7 +390,7 @@ def step_neural():
     ax.set_ylabel("")
     ax.set_title("Gradient boosting vs NeuralProphet inside EnbPI: test year 2025, 110 ATMs")
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=8)
-    save_chart(out / "coverage_by_group.png")
+    save_chart(out / f"coverage_by_group{tag}.png")
     return pred
 
 
@@ -791,12 +817,6 @@ def save_state(name, fp):
 
 def up_to_date(name, fp):
     return load_state().get(name) == fp and all(Path(o).exists() for o in OUTPUTS[name])
-
-
-# ======================================================================================
-# Run
-# ======================================================================================
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Run the ATM cash replenishment pipeline.")
