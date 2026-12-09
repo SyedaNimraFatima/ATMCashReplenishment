@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper below."
+title: "ATM Cash Replenishment: event-aware conformal prediction for ATM cash demand"
+type: software
+authors:
+  - family-names: Fatima
+    given-names: Nimra
+    orcid: "https://orcid.org/0009-0002-6052-2217"
+repository-code: "https://github.com/SyedaNimraFatima/ATM-Cash-Replenishment"
+version: 1.0.0
+date-released: 2026-12-10
+keywords:
+  - conformal prediction
+  - EnbPI
+  - time series forecasting
+  - ATM cash management
+  - uncertainty quantification
+abstract: >-
+  Event-aware ensemble conformal prediction (EnbPI) for daily ATM cash demand,
+  with calendar day-type error pools, asymmetric bounds and a refill replay
+  against true demand, on a semi-synthetic dataset of 110 Pakistani ATMs.
+preferred-citation:
+  type: article
+  title: "Event-Aware Ensemble Conformal Prediction for ATM Cash Planning"
+  authors:
+    - family-names: Fatima
+      given-names: Nimra
+      orcid: "https://orcid.org/0009-0002-6052-2217"
+  year: 2026
+  month: 12
+  doi: "10.5281/zenodo.25022906"
+  publisher:
+    name: Zenodo
+  notes: "Preprint"
